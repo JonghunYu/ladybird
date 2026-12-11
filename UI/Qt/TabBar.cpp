@@ -3944,6 +3944,7 @@ void TabWidget::set_tab_bar_visible(bool visible)
         set_vertical_tabs_hover_expanded(false);
     m_notification_bar_column->setVisible(m_tab_bar_visible);
 
+    update_bookmarks_bar_visibility();
     update_tab_chrome_visibility();
     update_tab_layout();
     // NB: The collapsed sidebar's buttons sit in the toolbar, which a layout built while the tab bar was hidden left
@@ -5616,7 +5617,9 @@ void TabWidget::set_extension_side_panel(ExtensionSidePanel* panel)
 
 void TabWidget::update_bookmarks_bar_visibility()
 {
-    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar());
+    // NB: The bookmarks bar leaves with the rest of the chrome while a page is full screen. A window that the user made
+    //     full screen keeps its chrome, and so keeps the bar.
+    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar() || !m_tab_bar_visible);
 
     auto index = m_page_column_layout->indexOf(m_bookmarks_bar);
     if (m_bookmarks_bar->shows_over_page() && index != -1)

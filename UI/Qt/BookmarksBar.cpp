@@ -1531,7 +1531,7 @@ bool BookmarksBarContainer::shows_over_page() const
 
 bool BookmarksBarContainer::can_expand_on_hover() const
 {
-    return !m_suppressed && shows_over_page() && m_page_stack.isVisible() && m_toolbar.isVisible() && !window()->isFullScreen()
+    return !m_suppressed && shows_over_page() && m_page_stack.isVisible() && m_toolbar.isVisible()
         && !(m_tab && m_tab->is_loaded() && m_tab->location_edit().property("autocompleteOpen").toBool());
 }
 
@@ -1605,9 +1605,9 @@ void BookmarksBarContainer::update_geometry()
 {
     auto const& settings = Application::settings();
     auto show_bookmarks_bar = settings.appearance().show_bookmarks_bar;
-    auto on_hover = show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover;
+    auto on_hover = shows_over_page();
 
-    auto visible = !m_suppressed && !window()->isFullScreen()
+    auto visible = !m_suppressed
         && (show_bookmarks_bar == WebView::ShowBookmarksBar::Always
             || (on_hover && m_hover_expanded)
             || (show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && m_tab && m_tab->url() == settings.new_tab_page_url()));

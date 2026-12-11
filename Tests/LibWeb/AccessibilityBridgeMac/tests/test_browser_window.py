@@ -33,11 +33,15 @@ from ApplicationServices import kAXWindowsAttribute  # noqa: E402
 from harness import LadybirdContext  # noqa: E402
 from harness import wait_for  # noqa: E402
 from harness.ladybird import _ax_attr  # noqa: E402
+from Quartz import CGEventCreate  # noqa: E402
 from Quartz import CGEventCreateMouseEvent  # noqa: E402
+from Quartz import CGEventGetLocation  # noqa: E402
 from Quartz import CGEventPost  # noqa: E402
+from Quartz import kCGEventMouseMoved  # noqa: E402
 from Quartz import kCGEventRightMouseDown  # noqa: E402
 from Quartz import kCGEventRightMouseUp  # noqa: E402
 from Quartz import kCGHIDEventTap  # noqa: E402
+from Quartz import kCGMouseButtonLeft  # noqa: E402
 from Quartz import kCGMouseButtonRight  # noqa: E402
 
 
@@ -271,6 +275,123 @@ class SidebarTests(unittest.TestCase):
         point = (tabs_position.x + tabs_size.width / 2, (tabs_bottom + window_position.y + window_size.height) / 2)
         _choose_from_context_menu_at(self.ctx.pid, window, point, "Tab Layout", "Down the Right Side")
         self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (0, 2)), f"got {self._sidebar_buttons()}")
+
+
+class BookmarksBarTests(unittest.TestCase):
+    # A new profile starts with this bookmark, whose button on the bookmarks bar is described by its URL.
+    BOOKMARK_URL = "https://ladybird.org/"
+
+    def _start(self, show_bookmarks_bar):
+        self.server = _PageServer()
+        self.addCleanup(self.server.close)
+        self.ctx = LadybirdContext(
+            self.server.url("page"),
+            background_urls=[self.server.url("other")],
+            settings={"appearance": {"showBookmarksBar": show_bookmarks_bar}},
+        )
+        self.ctx.start()
+        self.addCleanup(self.ctx.stop)
+
+    def _window(self):
+        # A full-screen window is on a Space of its own, which the AX surface only shows while Ladybird is active.
+        _activate(self.ctx.pid)
+        windows = _windows(self.ctx.app)
+        return windows[0] if windows else None
+
+    def _is_full_screen(self):
+        window = self._window()
+        return window is not None and _ax_attr(window, "AXFullScreen") is True
+
+    def _shows_bookmarks_bar(self):
+        window = self._window()
+        return window is not None and bool(_buttons_described(window, self.BOOKMARK_URL))
+
+    def _enter_full_screen(self):
+        full_screen_buttons = _find_all(
+            self._window(), lambda e: _ax_attr(e, kAXSubroleAttribute) == "AXFullScreenButton"
+        )
+        self.assertTrue(full_screen_buttons, "the window has no full screen button")
+        _press(full_screen_buttons[0])
+        self.assertTrue(wait_for(self._is_full_screen), "the window didn't enter full screen")
+
+    def _move_cursor_to(self, x, y):
+        # Glide there as a hand would: Qt can miss that the cursor entered the toolbar if it jumps there from the page.
+        start = CGEventGetLocation(CGEventCreate(None))
+        steps = 20
+        for step in range(1, steps + 1):
+            point = (start.x + (x - start.x) * step / steps, start.y + (y - start.y) * step / steps)
+            CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(None, kCGEventMouseMoved, point, kCGMouseButtonLeft))
+            time.sleep(0.01)
+
+    def _address_field(self):
+        # The page's own text fields are left out, so this is the browser's.
+        fields = _find_all(self._window(), lambda e: _ax_attr(e, kAXRoleAttribute) == "AXTextField")
+        return fields[0] if fields else None
+
+    def _hover_page(self):
+        # A window has no frame for a moment as it enters or leaves full screen.
+        window = self._window()
+        position, size = _frame(window) if window is not None else (None, None)
+        if position is None or size is None:
+            return False
+        self._move_cursor_to(position.x + size.width / 2, position.y + size.height / 2)
+        return True
+
+    def _hover_toolbar(self):
+        # Aim at the toolbar itself, in the gap before the address field.
+        field = self._address_field()
+        position, size = _frame(field) if field is not None else (None, None)
+        if position is None or size is None:
+            return False
+        self._move_cursor_to(position.x - 10, position.y + size.height / 2)
+        return True
+
+    def _check_bookmarks_bar_follows_hover(self, where):
+        # The window can still be moving into place, so aim at it anew each time.
+        self.assertTrue(
+            wait_for(lambda: self._hover_page() and not self._shows_bookmarks_bar()),
+            f"the bookmarks bar shows without a hover {where}",
+        )
+        self.assertTrue(
+            wait_for(lambda: self._hover_toolbar() and self._shows_bookmarks_bar()),
+            f"hovering the toolbar didn't show the bookmarks bar {where}",
+        )
+
+    def test_a_full_screen_window_shows_the_bookmarks_bar_on_hover(self):
+        self._start("onHover")
+        self._check_bookmarks_bar_follows_hover("in a normal window")
+
+        self._enter_full_screen()
+        self._check_bookmarks_bar_follows_hover("in full screen")
+
+        # Selecting another tab lays the bookmarks bar out again.
+        self.assertTrue(wait_for(lambda: _tab(self._window(), "other") is not None), "the other tab isn't shown")
+        _press(_tab(self._window(), "other"))
+        self.assertTrue(
+            wait_for(lambda: (_ax_attr(self._address_field(), "AXValue") or "").endswith("/other")),
+            "the other tab wasn't selected",
+        )
+        self._check_bookmarks_bar_follows_hover("in full screen after another tab was selected")
+
+        _press_menu_bar_item(self.ctx.app, "Exit Full Screen")
+        self.assertTrue(wait_for(lambda: not self._is_full_screen()), "the window didn't leave full screen")
+        self._check_bookmarks_bar_follows_hover("after leaving full screen")
+
+    def test_a_full_screen_window_keeps_the_bookmarks_bar(self):
+        self._start("always")
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar isn't shown")
+
+        self._enter_full_screen()
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar left with the window's full screen")
+
+        # Selecting another tab lays the bookmarks bar out again.
+        _press_menu_bar_item(self.ctx.app, "New Tab")
+        self.assertTrue(wait_for(lambda: _tab(self._window(), "New Tab") is not None), "no new tab opened")
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar left as a new tab opened")
+
+        _press_menu_bar_item(self.ctx.app, "Exit Full Screen")
+        self.assertTrue(wait_for(lambda: not self._is_full_screen()), "the window didn't leave full screen")
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar didn't come back")
 
 
 if __name__ == "__main__":
