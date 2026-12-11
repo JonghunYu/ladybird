@@ -2176,8 +2176,6 @@ void BrowserWindow::enter_fullscreen()
     m_window_was_fullscreen_before_page = isFullScreen();
     m_window_was_maximized_before_page = isMaximized();
     setWindowState(windowState() | Qt::WindowFullScreen);
-
-    m_tabs_container->update_bookmarks_bar_visibility();
 }
 
 void BrowserWindow::exit_fullscreen()
@@ -2196,8 +2194,6 @@ void BrowserWindow::exit_fullscreen()
             state |= Qt::WindowMaximized;
         setWindowState(state);
     }
-
-    m_tabs_container->update_bookmarks_bar_visibility();
 }
 
 bool BrowserWindow::event(QEvent* event)

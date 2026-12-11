@@ -273,5 +273,50 @@ class SidebarTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (0, 2)), f"got {self._sidebar_buttons()}")
 
 
+class BookmarksBarTests(unittest.TestCase):
+    # A new profile starts with this bookmark, whose button on the bookmarks bar is described by its URL.
+    BOOKMARK_URL = "https://ladybird.org/"
+
+    def setUp(self):
+        self.server = _PageServer()
+        self.addCleanup(self.server.close)
+        self.ctx = LadybirdContext(self.server.url("page"), settings={"appearance": {"showBookmarksBar": "always"}})
+        self.ctx.start()
+        self.addCleanup(self.ctx.stop)
+
+    def _window(self):
+        # A full-screen window is on a Space of its own, which the AX surface only shows while Ladybird is active.
+        _activate(self.ctx.pid)
+        windows = _windows(self.ctx.app)
+        return windows[0] if windows else None
+
+    def _is_full_screen(self):
+        window = self._window()
+        return window is not None and _ax_attr(window, "AXFullScreen") is True
+
+    def _shows_bookmarks_bar(self):
+        window = self._window()
+        return window is not None and bool(_buttons_described(window, self.BOOKMARK_URL))
+
+    def test_a_full_screen_window_keeps_the_bookmarks_bar(self):
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar isn't shown")
+
+        window = self._window()
+        full_screen_buttons = _find_all(window, lambda e: _ax_attr(e, kAXSubroleAttribute) == "AXFullScreenButton")
+        self.assertTrue(full_screen_buttons, "the window has no full screen button")
+        _press(full_screen_buttons[0])
+        self.assertTrue(wait_for(self._is_full_screen), "the window didn't enter full screen")
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar left with the window's full screen")
+
+        # Selecting another tab lays the bookmarks bar out again.
+        _press_menu_bar_item(self.ctx.app, "New Tab")
+        self.assertTrue(wait_for(lambda: _tab(self._window(), "New Tab") is not None), "no new tab opened")
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar left as a new tab opened")
+
+        _press_menu_bar_item(self.ctx.app, "Exit Full Screen")
+        self.assertTrue(wait_for(lambda: not self._is_full_screen()), "the window didn't leave full screen")
+        self.assertTrue(wait_for(self._shows_bookmarks_bar), "the bookmarks bar didn't come back")
+
+
 if __name__ == "__main__":
     unittest.main()
